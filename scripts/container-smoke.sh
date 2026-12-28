@@ -6,18 +6,27 @@ platform="${PLATFORM:-linux/amd64}"
 expected_version="${EXPECTED_VERSION:-dev}"
 container=""
 volume="maintainer-cockpit-smoke-${RANDOM}-$$"
+test_artifacts="$(mktemp -d)"
 
 cleanup() {
   if [[ -n "${container}" ]]; then
     docker rm --force "${container}" >/dev/null 2>&1 || true
   fi
   docker volume rm --force "${volume}" >/dev/null 2>&1 || true
+  rm -rf "${test_artifacts}"
 }
 trap cleanup EXIT
 
 docker buildx build --load --platform "${platform}" \
   --build-arg "VERSION=${expected_version}" \
   --tag "${image}" .
+docker buildx build --platform "${platform}" \
+  --target container-test-artifacts \
+  --output "type=local,dest=${test_artifacts}" .
+docker run --rm --platform "${platform}" --network none \
+  --mount "type=bind,source=${test_artifacts}/storage.test,target=/storage.test,readonly" \
+  --entrypoint /storage.test "${image}" \
+  -test.run '^TestSQLiteDiskBackedTemporaryStorage$' -test.v
 docker volume create "${volume}" >/dev/null
 container="$(docker run --detach --platform "${platform}" --publish 127.0.0.1::8765 \
   --volume "${volume}:/var/lib/maintainer-cockpit" "${image}" \

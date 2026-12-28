@@ -15,16 +15,23 @@ RUN CGO_ENABLED=0 go build \
     -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.buildDate=${BUILD_DATE}" \
     -o /out/maintainer-cockpit \
     ./cmd/maintainer-cockpit
-RUN mkdir -p /out/data /out/config /out/fixtures \
+RUN mkdir -p /out/data /out/config /out/fixtures /out/tmp \
     && cp config/maintainer-cockpit.yaml /out/config/config.yaml \
     && cp testdata/container-smoke-config.yaml /out/config/container-smoke.yaml \
     && cp testdata/demo-pull-requests.json /out/fixtures/demo-pull-requests.json
+
+FROM build AS container-test-build
+RUN CGO_ENABLED=0 go test -c -o /out/storage.test ./internal/storage
+
+FROM scratch AS container-test-artifacts
+COPY --from=container-test-build /out/storage.test /storage.test
 
 FROM scratch
 
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build --chown=65532:65532 /out/maintainer-cockpit /maintainer-cockpit
 COPY --from=build --chown=65532:65532 /out/data /var/lib/maintainer-cockpit
+COPY --from=build --chown=65532:65532 /out/tmp /tmp
 COPY --from=build --chown=65532:65532 /out/config /etc/maintainer-cockpit
 COPY --from=build --chown=65532:65532 /out/fixtures /usr/share/maintainer-cockpit/fixtures
 
